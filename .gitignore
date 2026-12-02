@@ -1,0 +1,22 @@
+/target/
+.idea/
+
+**/*.rs.bk
+*.pdb
+*.dll
+*.exp
+*.lib
+
+# IDA
+*.i64
+*.idb
+*.til
+*.nam
+*.id0
+*.id1
+*.id2
+
+# Python tooling
+__pycache__/
+*.py[cod]
+.venv/

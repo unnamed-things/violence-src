@@ -1,0 +1,16 @@
+[package]
+name = "violence-framework"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+violence-core = { workspace = true }
+violence-memory = { workspace = true }
+violence-sdk = { workspace = true }
+violence-symbols = { workspace = true }
+
+[lints]
+workspace = true

@@ -1,0 +1,345 @@
+# Minecraft: Bedrock Edition 1.21.50 (file version 1.21.50.07)
+#
+# Found with `python -m violence` against
+#   C:\Windows\System32\Minecraft-1.21.50.7\Minecraft.Windows.exe
+#
+# A signature is preferred over `rva` because it usually survives a game
+# update; where both appear the signature wins and a disagreement is logged.
+# `rva` names the site the signature matches, so `relative` and `offset` apply
+# to it in the same way.
+#
+# Every entry below records how it was established, because a symbol nobody
+# can re-derive is a symbol nobody can fix after the next game update.
+
+version = "1.21.50"
+description = "Minecraft Bedrock 1.21.50 for Windows, x86-64."
+
+# ---------------------------------------------------------------------------
+# Functions
+# ---------------------------------------------------------------------------
+
+# Found from the profiler string "GameMode::destroyBlock (client)" at
+# +0x681b4e0, which is loaded from inside this very function.
+[function."GameMode::destroyBlock"]
+pattern = "40 55 53 56 57 41 54 41 56 41 57 48 8D 6C 24 D9 48 81 EC E0 00 00 00 0F 29 B4 24 D0 00 00 00"
+rva = 0x327F760
+
+# Slot 9 of the GameMode vtable; see the vidx section for how the layout was
+# confirmed. Small, and reads a field off `this` every tick.
+[function."GameMode::tick"]
+pattern = "40 53 48 83 EC 20 48 8B D9 48 8B 89 B0 00 00 00 48 8B 01"
+rva = 0x3285B80
+
+# The three below were first located using signatures published by dll-oss,
+# then re-derived here: each was confirmed to match this binary exactly once,
+# the address checked against `.pdata` for a real function start, and a fresh
+# signature generated rather than the original copied.
+#
+# Identification confidence differs and is worth stating. `displayClientMessage`
+# has three call sites, each building a three-pointer string and passing it in
+# rdx, which is consistent with the name. The other two are taken on the
+# strength of dll-oss naming them and have not been independently corroborated.
+
+[function."GuiData::displayClientMessage"]
+pattern = "40 55 53 56 57 41 56 48 8D AC 24 A0 FE FF FF 48 81 EC 60 02 00 00 48 8B 05 ? ? ? ? 48 33 C4 48 89 85 50 01 00 00 41 0F B6 F9"
+rva = 0x53EB30
+
+# Found from a signature dll-oss publishes for the 1.20.3x line, which still
+# matches this build exactly once — and then read rather than taken on trust.
+# The body is unmistakable:
+#
+#   movzx eax, cl                 ; the key, as an index
+#   lea   r8, [rip+0x73e01b0]     ; a 256-entry table of key states
+#   mov   [rsp+0x20], edx         ; the state, into an event record
+#   mov   [rsp+0x24], cl          ; the key, beside it
+#   mov   [r8+rax*4], edx         ; keyStates[key] = state
+#   ...                           ; then a 0x18-byte record onto a queue
+#
+# So the first argument is the key and the second is its state, which is the
+# order dll-oss declares independently. One call site, in the platform input
+# layer, which is what a leaf feed function should have.
+[function."Keyboard::feed"]
+pattern = "48 83 EC 48 0F B6 C1 4C 8D 05 ? ? ? ? 89 54 24 20"
+rva = 0x1053A0
+
+# Found from a call site dll-oss publishes for the 1.20.3x line, followed to
+# its target, and then read. The prologue takes eight arguments and unpacks
+# them exactly as that client declares them:
+#
+#   mov   rbx, rcx                ; the device
+#   movsx rdi, dl                 ; the button, signed
+#   movzx ebp, r8b                ; its state
+#   movzx r14d, r9w               ; x
+#   movzx r15d, word [rsp+0xb0]   ; y      (the fifth argument's home slot)
+#   movzx r12d, word [rsp+0xb8]   ; dx
+#   movzx r13d, word [rsp+0xc0]   ; dy
+#
+# Button zero is a move and button four is the wheel; anything else is a
+# button, which is the convention dll-oss documents at its own call site.
+[function."MouseDevice::feed"]
+pattern = "48 8B C4 48 89 58 08 48 89 68 10 48 89 70 18 57 41 54 41 55 41 56 41 57 48 83 EC 60"
+rva = 0x4F23550
+
+[function."Font::drawTransformed"]
+pattern = "48 8B C4 48 89 58 08 48 89 68 10 48 89 70 18 57 41 54 41 55 41 56 41 57 48 81 EC B0 01 00 00"
+rva = 0x523570
+
+[function."ItemRenderer::renderGuiItemNew"]
+pattern = "40 55 53 56 57 41 54 41 55 41 56 41 57 48 8D 6C 24 A8 48 81 EC 58 01 00 00 0F 29 B4 24 40 01 00 00 48 8B 05 ? ? ? ? 48 33 C4 48 89 45 30 44 89 4D D0"
+rva = 0x1288690
+
+# The one function every visible thing goes through, so it was identified from
+# the binary rather than accepted on anyone's word.
+#
+# Two candidates matched published signatures for this name; only one is it.
+# This one takes two arguments, dereferences `this+0x48` four times — the
+# offset dll-oss records for ScreenView::VisualTree — and makes virtual calls
+# on its *second* argument through a table with at least 29 entries, which is
+# what being handed a MinecraftUIRenderContext looks like. The rival candidate
+# treats its second argument as a struct of plain ints and writes a state
+# enumerator into its first word, so it is something else entirely.
+[function."ScreenView::setupAndRender"]
+pattern = "48 8B C4 48 89 58 18 55 56 57 41 54 41 55 41 56 41 57 48 8D A8 98 FD FF FF"
+rva = 0x4D0DF0
+
+# ---------------------------------------------------------------------------
+# Globals
+# ---------------------------------------------------------------------------
+
+# The constructor installs the table with
+#   lea rax, [rip+vtable]; mov [rcx], rax; mov [rcx+8], rdx; mov [rcx+0x10], -1
+# so the signature anchors on that `lea` and follows its displacement.
+#
+# Worth copying the shape of: anchoring on a distinctive code idiom rather than
+# on a function prologue makes a signature far more durable. This one still
+# resolves uniquely, to a table of exactly sixteen code pointers, on every
+# build from 1.21.50 through 1.26.40 — while the prologue signatures below
+# stopped matching by 1.21.130.
+[global."GameMode::vtable"]
+pattern = "48 8D 05 ? ? ? ? 48 89 01 48 89 51 08 48 C7 41 10 FF FF FF FF"
+rva = 0x327D461
+relative = { at = 3, length = 7 }
+
+# The constructor installs three virtual tables in a row — the primary one at
+# offset 0, then secondaries at +0x18 and +0x80, which is what multiple
+# inheritance looks like. That triple is distinctive enough to anchor on.
+#
+# Being the primary vptr is the useful part: any object whose first field is
+# this table is a ClientInstance, so a candidate pointer can be confirmed
+# rather than assumed.
+[global."ClientInstance::vtable"]
+pattern = "48 8D 05 ? ? ? ? 48 89 07 48 8D 05 ? ? ? ? 48 89 47 18 48 8D 05 ? ? ? ? 48 89 87 80 00 00 00 48 8D 05 ? ? ? ?"
+rva = 0x6397AF
+relative = { at = 3, length = 7 }
+
+# The class name could not be established: it leaves no RTTI, and neither
+# "SurvivalMode" nor any sibling appears anywhere in the binary. So the symbol
+# is named for the role it plays, which is provable, rather than for a class
+# name that would be a guess.
+#
+# It is the only class deriving from GameMode in this build — exactly two
+# tables contain the shared `stopDestroyBlock` — so there is no ambiguity about
+# which one the client is given.
+#
+# Confirmed live: a running game handed the client an object whose vptr is this
+# table, not the GameMode one.
+[global."GameMode::concreteVtable"]
+pattern = "48 8D 05 ? ? ? ? 48 89 03 66 C7 83 C0 00 00 00 00 00"
+rva = 0x337F950
+relative = { at = 3, length = 7 }
+
+# Read two ways that agree. The client logged the vptr of a live player object
+# and it pointed here; separately, the signature this was generated from is
+# byte-for-byte the one dll-oss publishes for the 1.21.5x line. They label it
+# "Actor::vtable", but a base class's table is not what a concrete object
+# carries, and this is the table the local player actually had.
+#
+# 247 entries, ending where the next table begins.
+[global."LocalPlayer::vtable"]
+pattern = "48 8D 05 ? ? ? ? 48 89 01 BA 31 00 00 00 44 8D 4A 04 44 8D 42 02 66 C7 44 24 20 37 00 E8 ? ? ? ? 48 8B 8F 70 11 00 00"
+rva = 0x11EDBB2
+relative = { at = 3, length = 7 }
+
+# ---------------------------------------------------------------------------
+# Virtual-table indices
+# ---------------------------------------------------------------------------
+#
+# The GameMode layout was pinned by two independent anchors rather than
+# assumed. The profiler strings "GameMode::destroyBlock (client)" and
+# "GameMode::useItemOn (client)" gave two function addresses; both turned out
+# to live in the same table at +0x648fbc0, ten slots apart, at exactly the
+# indices the long-standing Bedrock layout puts them. Slot 14 is the expected
+# `mov r8b, 1; jmp` thunk that forwards an attack with its flag set.
+#
+# These indices describe the interface, so they apply to the concrete class's
+# table as well — which is the one worth hooking, since it overrides slots 0,
+# 1, 2, 5, 6, 9, 11, 12, 13 and 14 and leaves the rest pointing at the base.
+# Slot 2 is overridden by a thunk that tail-calls the base function, which is
+# why a hook on the base `destroyBlock` does fire while one on the base `tick`
+# never does.
+
+# `Actor::baseTick` at 24 came from dll-oss, whose table gives 24 for the
+# 1.21.2x-1.21.8x range and 25 from 1.21.90, and is corroborated here: of the
+# 69 entity tables at least half identical to the player's, slot 24 holds 17
+# different functions — by far the most specialised slot in its neighbourhood,
+# while slots 20, 22, 25 and 28-30 hold one function each and are never
+# overridden. That is the shape of a per-tick method.
+#
+# Confirmed by running it. Hooked here, the client received 55 ticks in 2.8s
+# and 89 in 4.5s — 19.9 per second, which is the game's tick rate. That is the
+# test slot 9 of GameMode failed: it looked equally convincing and fired three
+# times per block broken.
+# The MinecraftUIRenderContext table was reached without a signature for it,
+# because the class leaves no RTTI name in this build. The route was:
+#
+#   the lambda type descriptor `.?AV<lambda_1>@?M@??flushImages@Minecraft-
+#   UIRenderContext@@UEAAXAEBVColor@mce@@MAEBVHashedString@@@Z@` at +0x7180a10
+#     -> the only code that loads it, +0x1678010, which is the `_Target_type`
+#        thunk of that lambda's std::function wrapper
+#     -> the table holding that thunk, +0x640fe28
+#     -> the only function building one, +0x1664c90, which is therefore
+#        MinecraftUIRenderContext::flushImages
+#     -> the table holding *that*, +0x640ff98, at slot 9
+#
+# Slot 9 for flushImages is what dll-oss states independently, which is the
+# corroboration; everything above is this binary's own testimony.
+#
+# From there the two slots below were read out of their own code:
+#
+# Slot 4 sets up the same call as slot 5 but resolves the font itself, from an
+# index at `this+0x110` into a vector at `this+0xf8` with `this+0x100` as the
+# fallback, then tail-calls the shared worker. Slot 5 passes the caller's
+# `Font*` straight through as the worker's second argument. So slot 5 is
+# `drawText` and slot 4 is the sibling that needs no font — which is the only
+# one this client can call, having no font to hand.
+#
+# Slot 13 loads the four floats of a RectangleArea from its second argument,
+# copies three floats of colour from its third, substitutes the `float` in
+# xmm3 for the alpha, and hands the lot to a worker that writes the colour
+# into `ScreenContext+0x30` and emits four vertices through `ScreenContext+0xc8`.
+# Those two offsets are the colour holder and the tessellator that dll-oss
+# records, arrived at here from the other direction; four vertices after a
+# `begin(4)` is a quad. It is a filled rectangle — and it submits the quad
+# itself, right after the fourth vertex, so it needs no flush from anyone.
+#
+# Slot 6 is the flush the *text* does need, because drawing a string only
+# appends to a batch at `this+0x80`. Its prologue spills its third argument
+# from `r8` to that argument's home slot and keeps its second in `xmm1`,
+# which is a `float` followed by something eight bytes wide passed in an
+# integer register — `std::optional<float>` exactly. dll-oss calls slot 6
+# with that same pair of arguments, which is the corroboration.
+# The mouse pair came from a virtual call site, which is where a slot index
+# can be read rather than guessed: at +0xb17478 the game does
+#
+#   mov  rax, [rax + 0xaa0]       ; 0xaa0 / 8 = 340
+#   call [rip + __guard_dispatch_icall_fptr]
+#
+# and dll-oss anchors on that same instruction, taking the displacement over
+# eight as `grabMouse` and the next slot as `releaseMouse`. The two functions
+# corroborate it between themselves: slots 340 and 341 are both sixty-four
+# bytes, both test the same virtual predicate, and both tail-call through
+# `this+0xd0` — the `MinecraftGame` this profile already records — into
+# *adjacent* slots of its table, +0x4a0 and +0x4a8. That is a matched pair
+# doing opposite things, which is what taking and releasing a cursor is.
+[vidx]
+"Actor::baseTick" = 24
+"ClientInstance::grabMouse" = 340
+"ClientInstance::releaseMouse" = 341
+"GameMode::attack" = 14
+"GameMode::destroyBlock" = 2
+"GameMode::tick" = 9
+"GameMode::useItemOn" = 12
+"MinecraftUIRenderContext::drawDebugText" = 4
+"MinecraftUIRenderContext::fillRectangle" = 13
+"MinecraftUIRenderContext::flushText" = 6
+
+# ---------------------------------------------------------------------------
+# Field offsets
+# ---------------------------------------------------------------------------
+#
+# `GameMode::player` was read out of slot 4, `stopDestroyBlock`, which does
+#   mov rsi, [rcx+8]      ; the player
+#   mov eax, [rsi+0x18]
+#   mov rcx, [rsi+0x10]
+# and then passes it around as an actor. The same offset is what dll-oss uses
+# across the whole 1.21 line, arrived at independently.
+#
+# Actor::position and friends are deliberately absent: from 1.21 the position
+# lives in an ECS component, not in the actor, so there is no offset to record.
+# Modules that ask for them stay switched off, which is the honest outcome.
+
+[field]
+"GameMode::player" = 0x8
+# Found by the client searching a live player for a pointer to an object whose
+# first field is the ClientInstance vtable — an identity no other class shares.
+# Nothing in the binary touches this offset recognisably, so there was nothing
+# to read out of a disassembly.
+"LocalPlayer::clientInstance" = 0xDC8
+
+# From dll-oss's per-version table, resolved for this release by replaying the
+# order its initialisers run in: the last block at or before its 1.21.4x entry
+# is the one that applies. Not independently derived, so the client reads the
+# screen size and GUI scale through this chain and reports them — numbers a
+# person can recognise are the cheapest possible check, and far safer than
+# finding out by calling a function with a wrong `this`.
+"ClientInstance::guiData" = 0x590
+"ClientInstance::minecraftGame" = 0xD0
+"ClientInstance::levelRenderer" = 0xE8
+"GuiData::screenSize" = 0x30
+"GuiData::guiScale" = 0x4C
+
+# From dll-oss's 1.20.3x block, which nothing later overrides — so it is a
+# claim, not a finding. The client treats it as one: the pointer at this
+# offset is accepted only if the object it names begins with the
+# ClientInstance vtable, and if it does not, the client searches the context
+# for one that does and logs the offset it settles on.
+"MinecraftUIRenderContext::clientInstance" = 0x8
+"ScreenView::visualTree" = 0x48
+"VisualTree::root" = 0x8
+"UIControl::layerName" = 0x20
+
+# The ECS, read straight out of the code that uses it.
+#
+# Every component lookup in this binary compiles to the same three steps, and
+# the whole layout below was transcribed from one of them at 0x1e703d0 rather
+# than taken from anyone's table:
+#
+#   mov  rcx, [r14]          ; the EntityRegistry the context points at
+#   add  rcx, 0x30           ; -> entt::Registry::pools
+#   mov  edx, 0x0ec93c91     ; fnv1a32("struct StateVectorComponent")
+#   call 0x91b230            ; -> the storage for that component type
+#   and  r8d, 0x3ffff        ; entity_mask
+#   shr  r8, 0xb             ; sparse page_size 2048
+#   mov  rax, [rax+8]        ; entt::Storage::sparseBegin
+#   mov  rcx, [r9+0x10]      ;                 sparseEnd
+#   ...
+#   mov  rax, [r9+0x50]      ; entt::Storage::denseChunks
+#   shr  rdx, 7              ; component page_size 128
+#   lea  rcx, [rcx+rcx*8]    ; x9
+#   lea  rcx, [rax+rcx*4]    ; x4 => stride 0x24 = sizeof(StateVectorComponent)
+#
+# Two of those numbers are checkable against something outside this binary and
+# both agree: dll-oss states `entity_mask = 0x3FFFF` with `page_size = 2048`
+# for the entity traits and `128` for a non-empty component, and its
+# `static_assert(sizeof(StateVectorComponent) == 0x24)` is the stride the
+# `lea` pair computes.
+#
+# The pool map's own offsets come from the lookup inside 0x91b230, which is
+# the creating `assure` — the client re-implements only its search half, so
+# that a component the entity does not have yields nothing instead of making
+# the game allocate a pool it never asked for.
+"Actor::entityContext" = 0x8
+"entt::Registry::pools" = 0x30
+"entt::PoolMap::bucketsBegin" = 0x48
+"entt::PoolMap::bucketsEnd" = 0x50
+"entt::PoolMap::nodesBegin" = 0x68
+"entt::PoolMap::nodesEnd" = 0x70
+"entt::Storage::sparseBegin" = 0x8
+"entt::Storage::sparseEnd" = 0x10
+"entt::Storage::denseChunks" = 0x50
+
+# ---------------------------------------------------------------------------
+# Constants
+# ---------------------------------------------------------------------------
+
+[constant]

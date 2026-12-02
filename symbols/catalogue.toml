@@ -1,0 +1,153 @@
+# The symbol catalogue: every game entity the client is allowed to name.
+#
+# This file is the single source of truth shared by two consumers:
+#
+#   * `violence-symbols` turns it into typed Rust constants at build time, so a
+#     module referring to a symbol that is not listed here does not compile.
+#   * `tools/violence` reads it to know what to go looking for in the game
+#     binary, and writes its findings back out as a version profile.
+#
+# Adding a symbol here does not make it resolvable — that takes an entry in a
+# profile under `symbols/profiles/`. A symbol listed here but absent from the
+# active profile simply resolves to nothing, and any module that declared it as
+# a requirement is switched off with a reason rather than crashing.
+#
+# The value of each entry is its documentation. Keep it to one line, and say
+# what the thing *is*, not what a module does with it.
+
+[function]
+# --- lifecycle and top-level singletons ---
+"ClientInstance::onTick" = "Per-frame client tick; the client's main entry point into the game loop."
+"ClientInstance::grabMouse" = "Captures the mouse into the game world."
+"ClientInstance::releaseMouse" = "Releases the mouse back to the cursor."
+"MinecraftGame::update" = "Drives one iteration of the game loop."
+
+# --- the local player ---
+"LocalPlayer::normalTick" = "Per-tick update of the player the user is controlling."
+"GameMode::tick" = "Per-tick game-mode update, where build and attack input is applied."
+"GameMode::destroyBlock" = "Breaks a block on the client's behalf."
+"Mob::swing" = "Plays the arm-swing animation and notifies the server."
+
+# --- world ---
+"Level::tick" = "Per-tick world update."
+
+# --- rendering ---
+# The client draws through the game's own UI context rather than over the top
+# of the swap chain, so this is the hook everything visible depends on: it is
+# handed a live MinecraftUIRenderContext once per frame, before the screen it
+# belongs to has been flushed.
+"ScreenView::setupAndRender" = "Lays out and draws one screen; receives the UI render context."
+"MinecraftUIRenderContext::fillRectangle" = "Fills a screen-space rectangle with a colour."
+"MinecraftUIRenderContext::drawText" = "Draws a string at a screen-space position."
+"MinecraftUIRenderContext::drawImage" = "Draws a texture into a screen-space rectangle."
+"Font::getLineLength" = "Measures a string in the given font, in pixels."
+"Font::drawTransformed" = "Draws a string with a transform applied."
+"GuiData::displayClientMessage" = "Appends a message to the in-game chat locally."
+# Not something a module calls, but it is handed a MinecraftUIRenderContext,
+# which is how the client gets hold of one to draw through.
+"ItemRenderer::renderGuiItemNew" = "Draws an inventory item; receives the UI render context."
+
+# --- input ---
+"InputHandler::handleButtonEvent" = "Receives one key or button transition from the platform layer."
+# The one the client actually hooks. A packaged app's window messages do not
+# reliably reach a subclassed window procedure, so the keyboard is read from
+# the game's own feed instead — which also lets a key be swallowed before the
+# game records it.
+"Keyboard::feed" = "Records one key transition: keyStates[key] = state, then queues the event."
+# Both halves of the mouse in one call: where the cursor is and what its
+# buttons are doing. Hooking it is how a menu gets a cursor at all.
+"MouseDevice::feed" = "Records one mouse event: a move, a button, or the wheel."
+
+[global]
+"AppPlatform::instance" = "The process-wide AppPlatform."
+"ScreenRenderer::instance" = "The process-wide ScreenRenderer."
+"GameMode::vtable" = "The GameMode virtual table, for hooking its methods by slot."
+# Not for calling: an object is a ClientInstance if and only if this is its
+# first field, which makes it the way to confirm a candidate pointer.
+"ClientInstance::vtable" = "The ClientInstance primary virtual table."
+# The game hands the client a game mode of a class derived from GameMode, and
+# that derived class overrides most of the interface — so a hook placed on a
+# GameMode method reaches nothing. This is the table the live object carries;
+# hook a slot in it and the override is what gets caught.
+"GameMode::concreteVtable" = "The virtual table of the game-mode object the client is actually given."
+"LocalPlayer::vtable" = "The virtual table carried by the local player object."
+
+[vidx]
+# Slot numbers within a class's virtual table. These move far more often than
+# they look like they should; verify against the vtable dump, never by eye.
+"Actor::normalTick" = "Actor::normalTick, the per-tick update every entity gets."
+"Actor::baseTick" = "Actor::baseTick, the per-tick update an entity class specialises."
+"Actor::getPosition" = "Actor::getPosition, returning a pointer to the entity's position."
+"Actor::isAlive" = "Actor::isAlive."
+"GameMode::attack" = "GameMode::attack, a thunk best reached through the vtable."
+"GameMode::tick" = "GameMode::tick."
+"GameMode::destroyBlock" = "GameMode::destroyBlock."
+"GameMode::useItemOn" = "GameMode::useItemOn."
+"Packet::getId" = "Packet::getId, which identifies a packet without reading its body."
+# Taking and giving back the cursor. Adjacent slots, and the pair is what
+# lets a menu be clicked: while the game holds the mouse there is no cursor
+# to click with.
+"ClientInstance::grabMouse" = "ClientInstance::grabMouse, which locks the cursor to the world."
+"ClientInstance::releaseMouse" = "ClientInstance::releaseMouse, which gives the cursor back."
+# The two drawing calls the client actually makes. Both are reached through
+# the live object's own table rather than by address, because the context is
+# handed over at run time and its class is never named in the binary.
+"MinecraftUIRenderContext::fillRectangle" = "fillRectangle(RectangleArea const&, mce::Color const&, float alpha)."
+"MinecraftUIRenderContext::drawDebugText" = "drawText's sibling that resolves its own font, so a caller needs none."
+"MinecraftUIRenderContext::flushText" = "flushText(float deltaTime, std::optional<float>), which submits the batched glyphs."
+
+[field]
+# Byte offsets into game objects. Always verify against a live process; a wrong
+# field offset is the most common way to corrupt the game silently.
+"ClientInstance::minecraftGame" = "MinecraftGame* held by ClientInstance."
+"ClientInstance::localPlayer" = "LocalPlayer* held by ClientInstance."
+"ClientInstance::levelRenderer" = "LevelRenderer* held by ClientInstance."
+"GameMode::player" = "Player* the game mode acts on behalf of."
+# From 1.21 onwards an actor's position lives in an ECS component rather than
+# in the actor itself, so these are not expected to resolve on modern builds
+# and the modules that need them stay switched off there. The modern route is
+# the `entt::` group below.
+"Actor::position" = "Vec3 world position, on builds that still store it inline."
+"Actor::velocity" = "Vec3 velocity, on builds that still store it inline."
+"Actor::rotation" = "Vec2 { pitch, yaw } head rotation, on builds that still store it inline."
+"Actor::onGround" = "bool set while the entity is standing on a block."
+"LocalPlayer::clientInstance" = "ClientInstance* held by LocalPlayer."
+"MinecraftGame::guiData" = "GuiData* held by MinecraftGame, which owns the chat log."
+"ClientInstance::guiData" = "GuiData* held by ClientInstance, which owns the chat log."
+# Readable numbers with values a human recognises, which makes them the way to
+# check the chain that reaches them is right before anything is called through it.
+"GuiData::screenSize" = "Vec2 screen size in pixels."
+"GuiData::guiScale" = "float GUI scale factor."
+# The render context carries one on every frame, world loaded or not, which
+# makes it the only way to know the size of the screen while drawing the menu.
+"MinecraftUIRenderContext::clientInstance" = "ClientInstance* held by the UI render context."
+# The render hook receives a ScreenView. These three pointers identify its
+# layer without calling game code, so the client can draw once per frame and
+# hand the cursor back to Minecraft when the pause screen opens.
+"ScreenView::visualTree" = "VisualTree* held by a ScreenView."
+"VisualTree::root" = "UIControl* at the root of a visual tree."
+"UIControl::layerName" = "std::string naming the screen layer represented by a UIControl."
+
+# The entity-component system.
+#
+# From 1.21 the interesting per-entity state — position, velocity, rotation,
+# the on-ground flag — is not in the actor at all. The actor holds an
+# `EntityContext`, and everything else is reached by asking the game's `entt`
+# registry for a component by type.
+#
+# These offsets belong to `entt` rather than to Mojang's own classes, so they
+# move when the game's copy of the library is upgraded rather than when a
+# class gains a field. They are listed as fields anyway, because a number that
+# can shift between builds is a number the profile has to be able to override.
+"Actor::entityContext" = "EntityContext embedded in every actor: { registry*, enttRegistry*, EntityId }."
+"entt::Registry::pools" = "The type-id -> storage map, from the start of the owning EntityRegistry."
+"entt::PoolMap::bucketsBegin" = "First bucket of the pool map's hash table; each bucket holds a node index."
+"entt::PoolMap::bucketsEnd" = "One past the last bucket; the count of buckets is the probe's mask."
+"entt::PoolMap::nodesBegin" = "First node of the pool map: { next index, type id, storage* }."
+"entt::PoolMap::nodesEnd" = "One past the last node, which is what a miss returns."
+"entt::Storage::sparseBegin" = "First page of a storage's sparse array: entity index -> dense index."
+"entt::Storage::sparseEnd" = "One past the last sparse page, bounding the page lookup."
+"entt::Storage::denseChunks" = "First chunk of a storage's dense array, which holds the components."
+
+[constant]
+"Actor::maxReach" = "Blocks the player can interact at, as the game defines it."
